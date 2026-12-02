@@ -1,7 +1,6 @@
-from config import AGENTS_DIR
-from pathlib import Path
 import re
 
+from app.core.config import AGENTS_DIR
 
 
 
@@ -19,7 +18,7 @@ def agent_saver(name: str, content: str) -> str:
     if not content.strip():
         return "Error: Agent instructions cannot be empty."
 
-    agents_dir = Path(AGENTS_DIR)
+    agents_dir = AGENTS_DIR
     agents_dir.mkdir(parents=True, exist_ok=True)
 
     filepath = agents_dir / name

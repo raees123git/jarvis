@@ -1,11 +1,10 @@
-from pathlib import Path
-from config import AGENTS_DIR
+from app.core.config import AGENTS_DIR
 
 
 def agent_content(agent_filename: str) -> str:
     """Read the Markdown instructions of an existing agent."""
 
-    agents_dir = Path(AGENTS_DIR).resolve()
+    agents_dir = AGENTS_DIR.resolve()
 
     filepath = (agents_dir / agent_filename).resolve()
 
