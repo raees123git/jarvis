@@ -19,4 +19,8 @@ def agent_content(agent_filename: str) -> str:
 
     print(f"[AGENT] Reading: {agent_filename}")
 
-    return filepath.read_text(encoding="utf-8")
+    content = filepath.read_text(encoding="utf-8")
+
+    print(f"[AGENT] Loaded agent content: {content}")
+
+    return content

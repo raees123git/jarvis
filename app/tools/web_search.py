@@ -13,7 +13,6 @@ def web_search(query: str):
     print("===============================================")
     print(f"[WEB SEARCH] Searching for: {query}")
     results = client.search(query=query)
-    print(f"results: {results}")
-    print("hello world")
+    # print(f"results: {results}")
     print("===============================================")
     return results
