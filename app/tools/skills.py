@@ -94,6 +94,6 @@ def load_skill(skill_name: str) -> str:
 
     metadata, content = _read_skill(skill_file)
     print(f"[SKILLS] Loaded skill metadata: {metadata['name']}")
-    print(f"[SKILLS] Loaded skill context: {content}")
+    # print(f"[SKILLS] Loaded skill context: {content}")
 
     return content

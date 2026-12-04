@@ -21,6 +21,6 @@ def agent_content(agent_filename: str) -> str:
 
     content = filepath.read_text(encoding="utf-8")
 
-    print(f"[AGENT] Loaded agent content: {content}")
+    # print(f"[AGENT] Loaded agent content: {content}")
 
     return content
