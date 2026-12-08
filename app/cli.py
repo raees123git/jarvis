@@ -1,20 +1,38 @@
 from app.services.chat import send_message
+from app.services.conversation_service import (
+    create_conversation,
+    save_message
+)
 
+chat_id = None
 
-def main_agent(user_input: str) -> None:
+while True:
+
+    user_input = input("User: ").strip()
+
+    if user_input.lower() in ("exit", "quit"):
+        break
+
+    
+    if chat_id is None:
+        chat_id = create_conversation(
+            user_id="user_001",
+            source="cli"
+        )
+
+        print(f"[CHAT] Conversation created: {chat_id}")
+
     response = send_message(user_input)
-    print(response.text)
-    print("----------------------------------------------")
+
+    result = response.parsed
+
+    if result is None:
+        print("LARS: No valid response received.")
+        continue
+
+    answer = result.answer
+    save_message(chat_id, user_input, answer)
+
+    print(f"LARS: {answer}")
 
 
-def main() -> None:
-    while True:
-        user_input = input("enter your question: ")
-        main_agent(user_input)
-
-
-if __name__ == "__main__":
-    main()
-
-# cli running command
-# python -m app.cli
