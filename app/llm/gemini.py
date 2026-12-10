@@ -6,7 +6,7 @@ from app.tools.tools import tools_list
 from app.schemas.main_agent_response import AgentResponse
 
 
-def _chat_config() -> types.GenerateContentConfig:
+def chat_config() -> types.GenerateContentConfig:
     return types.GenerateContentConfig(
         system_instruction=MAIN_AGENT_PROMPT,
         tools=tools_list,
@@ -22,4 +22,4 @@ chat = client.chats.create(model=MODEL)
 
 
 def send_message(message: str):
-    return chat.send_message(message, config=_chat_config())
+    return chat.send_message(message, config=chat_config())

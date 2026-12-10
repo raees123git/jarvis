@@ -48,3 +48,15 @@ def save_message(chat_id: str, userMessage: str, assistantResponse: str ) -> str
     )
 
     return result.inserted_id
+
+
+def get_conversation_history(chat_id: str) -> list:
+
+    messages = messages_collection.find(
+        {"chatId": chat_id}
+    ).sort([
+        ("createdAt", 1),
+        ("_id", 1)
+    ])
+
+    return list(messages)

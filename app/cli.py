@@ -1,4 +1,4 @@
-from app.services.chat import send_message
+from app.llm.gemini import send_message
 from app.services.conversation_service import (
     create_conversation,
     save_message
