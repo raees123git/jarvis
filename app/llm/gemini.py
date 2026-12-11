@@ -17,11 +17,6 @@ def chat_config() -> types.GenerateContentConfig:
         ),
     )
 
-
-# response = client.models.generate_content()
-# response = client.models.generate_content()
-
-
 def send_message(contents, model= MODEL, config= chat_config()):
     response = client.models.generate_content(
         model=model,
@@ -29,6 +24,5 @@ def send_message(contents, model= MODEL, config= chat_config()):
         config=config
     )
 
-    print(f"[DEBUG] LLM response: {response}")
-
+    # print(f"[DEBUG] LLM response: {response}")
     return response

@@ -4,7 +4,7 @@ from google.genai import types
 from app.llm.gemini import send_message
 from app.database.mongodb import conversations_collection, messages_collection
 from pymongo import ReturnDocument
-from app.services.normalization.gemini_normalization import _normalize_parts, _part_to_genai_part
+from app.services.normalization.gemini_normalization import normalize_parts, part_to_genai_part
 
 
 def create_conversation(user_id: str, source: str) -> str:
@@ -36,9 +36,8 @@ def save_message(content: dict, conversation_id: str | ObjectId, user_id):
     if role not in ("user", "model", "tool"):
         raise ValueError(f"Invalid message role: {role}")
 
-    parts = _normalize_parts(content.get("parts"))
+    parts = normalize_parts(content.get("parts"))
 
-    # Atomically increment last_sequence and check existence in one round-trip
     updated_conversation = conversations_collection.find_one_and_update(
         {"_id": conversation_id},
         {
@@ -79,15 +78,16 @@ def get_conversation_history(conversation_id: str | ObjectId) -> list[types.Cont
 
     contents: list[types.Content] = []
     for doc in docs:
-        sdk_parts = [
-            p
-            for part in doc.get("parts", [])
-            if (p := _part_to_genai_part(part)) is not None
-        ]
+        sdk_parts = []
+        for part in doc.get("parts", []):
+            p = part_to_genai_part(part)
+            if p is not None:
+                sdk_parts.append(p)
+
+        
         if not sdk_parts:
             continue
 
-        # Gemini expects "user" for user turns and function/tool responses, and "model" for assistant turns and function calls.
         role = "model" if doc.get("role") == "model" else "user"
         contents.append(types.Content(role=role, parts=sdk_parts))
 
@@ -106,14 +106,16 @@ def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id
             }
         ],
     }
+
+
     save_message(user_message, conversation_id, user_id)
 
     contents = get_conversation_history(conversation_id)
     response = send_message(contents)
 
-        # 3. Extract and persist intermediate tool calls and tool results from AFC history
     afc_history = getattr(response, "automatic_function_calling_history", None) or []
     new_turns = afc_history[len(contents):]
+    pending_call_ids = []  # Tracks IDs from the preceding tool_call turn
 
     for turn in new_turns:
         db_parts = []
@@ -122,9 +124,11 @@ def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id
         for part in turn.parts:
             if part.function_call:
                 role = "model"
+                call_id = part.function_call.id
+                pending_call_ids.append(call_id)
                 tool_part = {
                     "type": "tool_call",
-                    "tool_call_id": part.function_call.id,
+                    "tool_call_id": call_id,
                     "tool_name": part.function_call.name,
                     "arguments": dict(part.function_call.args or {}),
                 }
@@ -134,18 +138,22 @@ def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id
 
             elif part.function_response:
                 role = "tool"
+                
+                call_id = part.function_response.id or (
+                    pending_call_ids.pop(0) if pending_call_ids else None
+                )
                 db_parts.append({
                     "type": "tool_result",
-                    "tool_call_id": part.function_response.id,
+                    "tool_call_id": call_id,
                     "tool_name": part.function_response.name,
                     "output": dict(part.function_response.response or {}),
                 })
+
 
         if db_parts:
             save_message(
                 {
                     "role": role,
-                    "is_visible": False,
                     "parts": db_parts,
                 },
                 conversation_id,

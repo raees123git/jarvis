@@ -1,7 +1,7 @@
 from google.genai import types
 
 
-def _normalize_parts(parts: list[dict]) -> list[dict]:
+def normalize_parts(parts: list[dict]) -> list[dict]:
     if not isinstance(parts, list) or not parts:
         raise ValueError("Message must contain at least one part")
 
@@ -41,7 +41,7 @@ def _normalize_parts(parts: list[dict]) -> list[dict]:
     return normalized
 
 
-def _part_to_genai_part(part: dict) -> types.Part | None:
+def part_to_genai_part(part: dict) -> types.Part | None:
     part_type = part.get("type")
 
     if part_type == "text":
