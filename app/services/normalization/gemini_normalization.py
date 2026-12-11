@@ -1,5 +1,6 @@
 from google.genai import types
 
+
 def _normalize_parts(parts: list[dict]) -> list[dict]:
     if not isinstance(parts, list) or not parts:
         raise ValueError("Message must contain at least one part")
@@ -17,12 +18,15 @@ def _normalize_parts(parts: list[dict]) -> list[dict]:
                 "text": part.get("text", ""),
             })
         elif part_type == "tool_call":
-            normalized.append({
+            item = {
                 "type": "tool_call",
                 "tool_call_id": part["tool_call_id"],
                 "tool_name": part["tool_name"],
                 "arguments": part.get("arguments") or {},
-            })
+            }
+            if part.get("thought_signature"):
+                item["thought_signature"] = part["thought_signature"]
+            normalized.append(item)
         elif part_type == "tool_result":
             normalized.append({
                 "type": "tool_result",
@@ -37,8 +41,6 @@ def _normalize_parts(parts: list[dict]) -> list[dict]:
     return normalized
 
 
-
-
 def _part_to_genai_part(part: dict) -> types.Part | None:
     part_type = part.get("type")
 
@@ -47,20 +49,24 @@ def _part_to_genai_part(part: dict) -> types.Part | None:
         return types.Part.from_text(text=text) if text else None
 
     if part_type == "tool_call":
-        return types.Part.from_function_call(
-            name=part["tool_name"],
-            args=part.get("arguments") or {},
+        return types.Part(
+            function_call=types.FunctionCall(
+                id=part.get("tool_call_id"),
+                name=part["tool_name"],
+                args=part.get("arguments") or {},
+            ),
+            thought_signature=part.get("thought_signature"),
         )
 
     if part_type == "tool_result":
         output = part.get("output")
-        response_payload = output if isinstance(output, dict) else {
-            "result": output,
-            "is_error": bool(part.get("is_error", False)),
-        }
-        return types.Part.from_function_response(
-            name=part["tool_name"],
-            response=response_payload,
+        response_payload = output if isinstance(output, dict) else {"result": output}
+        return types.Part(
+            function_response=types.FunctionResponse(
+                id=part.get("tool_call_id"),
+                name=part["tool_name"],
+                response=response_payload,
+            )
         )
 
     return None

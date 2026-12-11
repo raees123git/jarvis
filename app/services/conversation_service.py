@@ -111,6 +111,48 @@ def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id
     contents = get_conversation_history(conversation_id)
     response = send_message(contents)
 
+        # 3. Extract and persist intermediate tool calls and tool results from AFC history
+    afc_history = getattr(response, "automatic_function_calling_history", None) or []
+    new_turns = afc_history[len(contents):]
+
+    for turn in new_turns:
+        db_parts = []
+        role = "model"
+
+        for part in turn.parts:
+            if part.function_call:
+                role = "model"
+                tool_part = {
+                    "type": "tool_call",
+                    "tool_call_id": part.function_call.id,
+                    "tool_name": part.function_call.name,
+                    "arguments": dict(part.function_call.args or {}),
+                }
+                if getattr(part, "thought_signature", None):
+                    tool_part["thought_signature"] = part.thought_signature
+                db_parts.append(tool_part)
+
+            elif part.function_response:
+                role = "tool"
+                db_parts.append({
+                    "type": "tool_result",
+                    "tool_call_id": part.function_response.id,
+                    "tool_name": part.function_response.name,
+                    "output": dict(part.function_response.response or {}),
+                })
+
+        if db_parts:
+            save_message(
+                {
+                    "role": role,
+                    "is_visible": False,
+                    "parts": db_parts,
+                },
+                conversation_id,
+                user_id,
+            )
+
+
     assistant_text = response.parsed.answer if getattr(response, "parsed", None) else ""
 
     assistant_message = {
