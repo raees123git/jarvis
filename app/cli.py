@@ -1,10 +1,10 @@
 from app.llm.gemini import send_message
 from app.services.conversation_service import (
     create_conversation,
-    save_message
+    handle_new_message,
 )
 
-chat_id = None
+conversation_id = None
 
 while True:
 
@@ -12,17 +12,16 @@ while True:
 
     if user_input.lower() in ("exit", "quit"):
         break
-
-    
-    if chat_id is None:
-        chat_id = create_conversation(
+ 
+    if conversation_id is None:
+        conversation_id = create_conversation(
             user_id="user_001",
             source="cli"
         )
 
-        print(f"[CHAT] Conversation created: {chat_id}")
+        print(f"[CHAT] Conversation created: {conversation_id}")
 
-    response = send_message(user_input)
+    response = handle_new_message(user_input, conversation_id, user_id="user_001")
 
     result = response.parsed
 
@@ -31,7 +30,6 @@ while True:
         continue
 
     answer = result.answer
-    save_message(chat_id, user_input, answer)
 
     print(f"LARS: {answer}")
 
