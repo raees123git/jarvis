@@ -1,4 +1,3 @@
-from app.llm.gemini import send_message
 from app.services.conversation_service import (
     create_conversation,
     handle_new_message,

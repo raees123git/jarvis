@@ -17,6 +17,7 @@ db = client[MONGODB_DATABASE]
 
 conversations_collection = db["conversations"]
 messages_collection = db["messages"]
+user_collection = db["users"]
 
 
 def check_connection():
