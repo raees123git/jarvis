@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 from app.services.user_service import register_user, login_user
+from app.dependencies.auth import ACCESS_TOKEN_SECONDS, create_access_token
 
 user_router = APIRouter()
 
@@ -22,4 +23,11 @@ def sign_up(user: RegisterRequest):
 
 @user_router.post("/login")
 def login(user: LoginRequest):
-    return login_user(user)
+    account = login_user(user)
+
+    return {
+        **account,
+        "access_token": create_access_token(account["user_id"]),
+        "token_type": "bearer",
+        "expires_in": ACCESS_TOKEN_SECONDS,
+    }

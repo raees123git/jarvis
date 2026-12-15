@@ -7,17 +7,23 @@ from pymongo import ReturnDocument
 from app.services.normalization.gemini_normalization import normalize_parts, part_to_genai_part
 
 
-def create_conversation(user_id: str, source: str) -> str:
+def conversation_title(message: str) -> str:
+    title = " ".join(message.split())
+    return title[:77].rstrip() + "…" if len(title) > 80 else title or "New chat"
+
+
+def create_conversation(user_id: str, source: str, *, first_message: str | None = None) -> str:
     now = datetime.now(timezone.utc)
 
     conversation = {
         "_id": ObjectId(),
         "user_id": user_id,
         "source": source,
-        "sequence": 0,
         "created_at": now,
         "updated_at": now,
     }
+    if first_message is not None:
+        conversation["title"] = conversation_title(first_message)
 
     result = conversations_collection.insert_one(conversation)
     return str(result.inserted_id)
@@ -25,6 +31,8 @@ def create_conversation(user_id: str, source: str) -> str:
 
 def save_message(content: dict, conversation_id: str | ObjectId, user_id):
     conversation_id = ObjectId(conversation_id)
+
+    print(f"Saving message for conversation {conversation_id} and user {user_id}: {content}")
 
     conversation = conversations_collection.find_one({"_id": conversation_id})
     if conversation is None:
@@ -41,7 +49,6 @@ def save_message(content: dict, conversation_id: str | ObjectId, user_id):
     updated_conversation = conversations_collection.find_one_and_update(
         {"_id": conversation_id},
         {
-            "$inc": {"sequence": 1},
             "$set": {"updated_at": now},
         },
         return_document=ReturnDocument.AFTER,
@@ -51,13 +58,10 @@ def save_message(content: dict, conversation_id: str | ObjectId, user_id):
     if updated_conversation is None:
         raise ValueError("Conversation does not exist")
 
-    sequence = updated_conversation["sequence"]
-
     message = {
         "conversation_id": conversation_id,
         "user_id": user_id,
         "role": role,
-        "sequence": sequence,
         "parts": parts,
         "created_at": now,
     }
@@ -176,3 +180,66 @@ def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id
 
     return response
 
+
+
+def conversation_belongs_to_user(conversation_id: str, user_id: str) -> bool:
+    if not ObjectId.is_valid(conversation_id):
+        return False
+
+    return conversations_collection.find_one(
+        {"_id": ObjectId(conversation_id), "user_id": user_id},
+        {"_id": 1},
+    ) is not None
+
+
+def message_text(message: dict) -> str:
+    return "\n".join(
+        part["text"]
+        for part in message.get("parts", [])
+        if part.get("type") == "text" and isinstance(part.get("text"), str) and part["text"]
+    )
+
+
+def list_conversations(user_id: str) -> list[dict]:
+    conversations = conversations_collection.find(
+        {"user_id": user_id},
+        {"title": 1},
+    ).sort([("updated_at", -1), ("_id", -1)])
+
+    summaries = []
+    for conversation in conversations:
+        title = conversation.get("title")
+        if not title:
+            first_message = messages_collection.find_one(
+                {"conversation_id": conversation["_id"], "user_id": user_id, "role": "user"},
+                {"parts": 1},
+                sort=[("sequence", 1), ("_id", 1)],
+            )
+            title = conversation_title(message_text(first_message or {}))
+        summaries.append({"id": str(conversation["_id"]), "title": title})
+    return summaries
+
+
+def read_conversation(conversation_id: str, user_id: str) -> list[dict] | None:
+    if not conversation_belongs_to_user(conversation_id, user_id):
+        return None
+
+    messages = messages_collection.find(
+        {
+            "conversation_id": ObjectId(conversation_id),
+            "user_id": user_id,
+            "role": {"$in": ["user", "model"]},
+        },
+        {"role": 1, "parts": 1},
+    ).sort([("sequence", 1), ("_id", 1)])
+
+    transcript = []
+    for message in messages:
+        text = message_text(message)
+        if text.strip():
+            transcript.append({
+                "id": str(message["_id"]),
+                "role": "user" if message["role"] == "user" else "assistant",
+                "text": text,
+            })
+    return transcript

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -9,3 +11,14 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     message: str
     chat_id: str
+
+
+class ConversationSummary(BaseModel):
+    id: str
+    title: str
+
+
+class ConversationMessage(BaseModel):
+    id: str
+    role: Literal["user", "assistant"]
+    text: str
