@@ -5,7 +5,7 @@ from app.llm.gemini import send_message
 from app.database.mongodb import conversations_collection, messages_collection
 from pymongo import ReturnDocument
 from app.services.normalization.gemini_normalization import normalize_parts, part_to_genai_part
-
+from app.tools.tools import tools_list
 
 def conversation_title(message: str) -> str:
     title = " ".join(message.split())
@@ -71,7 +71,7 @@ def save_message(content: dict, conversation_id: str | ObjectId, user_id):
     return result.inserted_id
 
 
-def get_conversation_history(conversation_id: str | ObjectId) -> list[types.Content]:
+def get_conversation_history(conversation_id: str | ObjectId) -> list[types.Content] :
     conversation_id = ObjectId(conversation_id)
 
     docs = messages_collection.find({"conversation_id": conversation_id}).sort([
@@ -98,89 +98,103 @@ def get_conversation_history(conversation_id: str | ObjectId) -> list[types.Cont
     return contents
 
 
+
+
 def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id):
     conversation_id = ObjectId(conversation_id)
 
-    user_message = {
-        "role": "user",
-        "parts": [
-            {
-                "type": "text",
-                "text": user_input,
-            }
-        ],
-    }
-
-
-    save_message(user_message, conversation_id, user_id)
+    save_message(
+        {
+            "role": "user",
+            "parts": [{"type": "text", "text": user_input}],
+        },
+        conversation_id,
+        user_id,
+    )
 
     contents = get_conversation_history(conversation_id)
-    response = send_message(contents)
+    tools_by_name = {tool.__name__: tool for tool in tools_list}
+    request_count = 0
 
-    afc_history = getattr(response, "automatic_function_calling_history", None) or []
-    new_turns = afc_history[len(contents):]
-    pending_call_ids = []  # Tracks IDs from the preceding tool_call turn
+    while True:
+        response = send_message(contents)
+        request_count += 1
 
-    for turn in new_turns:
-        db_parts = []
-        role = "model"
+        if not response.function_calls:
+            break
 
-        for part in turn.parts:
-            if part.function_call:
-                role = "model"
-                call_id = part.function_call.id
-                pending_call_ids.append(call_id)
-                tool_part = {
-                    "type": "tool_call",
-                    "tool_call_id": call_id,
-                    "tool_name": part.function_call.name,
-                    "arguments": dict(part.function_call.args or {}),
-                }
-                if getattr(part, "thought_signature", None):
-                    tool_part["thought_signature"] = part.thought_signature
-                db_parts.append(tool_part)
+        if request_count >= 30:
+            raise RuntimeError("Gemini reached the request limit before answering")
 
-            elif part.function_response:
-                role = "tool"
-                
-                call_id = part.function_response.id or (
-                    pending_call_ids.pop(0) if pending_call_ids else None
-                )
-                db_parts.append({
-                    "type": "tool_result",
-                    "tool_call_id": call_id,
-                    "tool_name": part.function_response.name,
-                    "output": dict(part.function_response.response or {}),
-                })
+        model_turn = response.candidates[0].content
+        tool_calls = []
 
+        for part in model_turn.parts:
+            call = part.function_call
+            if call is None:
+                continue
 
-        if db_parts:
-            save_message(
-                {
-                    "role": role,
-                    "parts": db_parts,
-                },
-                conversation_id,
-                user_id,
-            )
-
-
-    assistant_text = response.parsed.answer if getattr(response, "parsed", None) else ""
-
-    assistant_message = {
-        "role": "model",
-        "parts": [
-            {
-                "type": "text",
-                "text": assistant_text,
+            tool_call = {
+                "type": "tool_call",
+                "tool_call_id": call.id,
+                "tool_name": call.name,
+                "arguments": dict(call.args or {}),
             }
-        ],
-    }
-    save_message(assistant_message, conversation_id, user_id)
+            if part.thought_signature is not None:
+                tool_call["thought_signature"] = part.thought_signature
+
+            tool_calls.append(tool_call)
+
+        save_message(
+            {"role": "model", "parts": tool_calls},
+            conversation_id,
+            user_id,
+        )
+
+        tool_results = []
+        for call in tool_calls:
+            name = call["tool_name"]
+            tool = tools_by_name.get(name)
+
+            if tool is None:
+                output = {"error": f"Unknown tool: {name}"}
+            else:
+                try:
+                    output = {"result": tool(**call["arguments"])}
+                except Exception:
+                    output = {"error": f"Tool {name} failed"}
+
+            tool_results.append({
+                "type": "tool_result",
+                "tool_call_id": call["tool_call_id"],
+                "tool_name": name,
+                "output": output,
+                "is_error": "error" in output,
+            })
+
+        save_message(
+            {"role": "tool", "parts": tool_results},
+            conversation_id,
+            user_id,
+        )
+
+        contents.append(model_turn)
+        contents.append(types.Content(
+            role="user",
+            parts=[part_to_genai_part(result) for result in tool_results],
+        ))
+
+    if response.parsed is not None:
+        save_message(
+            {
+                "role": "model",
+                "parts": [{"type": "text", "text": response.parsed.answer}],
+            },
+            conversation_id,
+            user_id,
+        )
 
     return response
-
-
 
 def conversation_belongs_to_user(conversation_id: str, user_id: str) -> bool:
     if not ObjectId.is_valid(conversation_id):

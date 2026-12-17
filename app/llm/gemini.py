@@ -13,7 +13,7 @@ def chat_config() -> types.GenerateContentConfig:
         response_mime_type="application/json",
         response_schema=AgentResponse,
         automatic_function_calling=types.AutomaticFunctionCallingConfig(
-            maximum_remote_calls=30
+            disable=True
         ),
     )
 
