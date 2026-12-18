@@ -6,33 +6,52 @@ from app.database.mongodb import conversations_collection, messages_collection
 from pymongo import ReturnDocument
 from app.services.normalization.gemini_normalization import normalize_parts, part_to_genai_part
 from app.tools.tools import tools_list
+from app.schemas.messages import ChatResponse
+from fastapi import HTTPException
+
+
 
 def conversation_title(message: str) -> str:
     title = " ".join(message.split())
     return title[:77].rstrip() + "…" if len(title) > 80 else title or "New chat"
 
 
-def create_conversation(user_id: str, source: str, *, first_message: str | None = None) -> str:
+def create_conversation_and_reply(user_id: str, message: str, source: str):
     now = datetime.now(timezone.utc)
-
+    
     conversation = {
-        "_id": ObjectId(),
-        "user_id": user_id,
-        "source": source,
-        "created_at": now,
-        "updated_at": now,
-    }
-    if first_message is not None:
-        conversation["title"] = conversation_title(first_message)
+            "_id": ObjectId(),
+            "user_id": user_id,
+            "source": source,
+            "created_at": now,
+            "updated_at": now,
+        }
+    
+    if message is not None:
+            conversation["title"] = conversation_title(message)
 
     result = conversations_collection.insert_one(conversation)
-    return str(result.inserted_id)
+    chat_id = str(result.inserted_id)
+
+    reply_text = handle_new_message(message, chat_id, user_id)
+    return ChatResponse(message=reply_text, chat_id=chat_id)
+
+
+
+def send_message_in_conversation(chat_id: str, user_id: str, message: str) -> ChatResponse:
+    if not conversation_belongs_to_user(chat_id, user_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+    reply_text = handle_new_message(message, chat_id, user_id)
+    return ChatResponse(message=reply_text, chat_id=chat_id)
+    
+
 
 
 def save_message(content: dict, conversation_id: str | ObjectId, user_id):
     conversation_id = ObjectId(conversation_id)
 
-    print(f"Saving message for conversation {conversation_id} and user {user_id}: {content}")
+    # print(f"Saving message for conversation {conversation_id} and user {user_id}: {content}")
 
     conversation = conversations_collection.find_one({"_id": conversation_id})
     if conversation is None:
@@ -184,21 +203,30 @@ def handle_new_message(user_input: str, conversation_id: str | ObjectId, user_id
             parts=[part_to_genai_part(result) for result in tool_results],
         ))
 
-    if response.parsed is not None:
-        save_message(
-            {
-                "role": "model",
-                "parts": [{"type": "text", "text": response.parsed.answer}],
-            },
-            conversation_id,
-            user_id,
-        )
 
-    return response
+    reply_text = (
+        response.parsed.answer
+        if response.parsed is not None and getattr(response.parsed, "answer", None)
+        else (response.text or "I couldn't generate a response.")
+    )
+
+
+    save_message(
+        {
+            "role": "model",
+            "parts": [{"type": "text", "text": reply_text}],
+        },
+        conversation_id,
+        user_id,
+    )
+
+    return reply_text
+
+
 
 def conversation_belongs_to_user(conversation_id: str, user_id: str) -> bool:
     if not ObjectId.is_valid(conversation_id):
-        return False
+         return False
 
     return conversations_collection.find_one(
         {"_id": ObjectId(conversation_id), "user_id": user_id},
@@ -223,13 +251,6 @@ def list_conversations(user_id: str) -> list[dict]:
     summaries = []
     for conversation in conversations:
         title = conversation.get("title")
-        if not title:
-            first_message = messages_collection.find_one(
-                {"conversation_id": conversation["_id"], "user_id": user_id, "role": "user"},
-                {"parts": 1},
-                sort=[("sequence", 1), ("_id", 1)],
-            )
-            title = conversation_title(message_text(first_message or {}))
         summaries.append({"id": str(conversation["_id"]), "title": title})
     return summaries
 
@@ -245,7 +266,7 @@ def read_conversation(conversation_id: str, user_id: str) -> list[dict] | None:
             "role": {"$in": ["user", "model"]},
         },
         {"role": 1, "parts": 1},
-    ).sort([("sequence", 1), ("_id", 1)])
+    ).sort([("created_at", 1), ("_id", 1)])
 
     transcript = []
     for message in messages:

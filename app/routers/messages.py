@@ -1,32 +1,36 @@
-from fastapi import APIRouter, HTTPException
-
+from fastapi import APIRouter, HTTPException, status
 from app.dependencies.auth import CurrentUserId
 from app.schemas.messages import ChatRequest, ChatResponse, ConversationMessage, ConversationSummary
 from app.services.conversation_service import (
-    conversation_belongs_to_user,
-    create_conversation,
-    handle_new_message,
+    create_conversation_and_reply,
     list_conversations,
     read_conversation,
+    send_message_in_conversation,
 )
 
 router = APIRouter(prefix="/v1")
 
 
-@router.post("/messages", response_model=ChatResponse)
-def send_message(request: ChatRequest, user_id: CurrentUserId) -> ChatResponse:
-    chat_id = request.chat_id
+@router.post("/conversations", response_model=ChatResponse, status_code=status.HTTP_201_CREATED)
+def start_conversation(request: ChatRequest, user_id: CurrentUserId) -> ChatResponse:
+    return create_conversation_and_reply(
+        user_id=user_id,
+        message=request.message,
+        source="web",
+    )
 
-    if chat_id is None:
-        chat_id = create_conversation(user_id=user_id, source="web", first_message=request.message)
-    elif not conversation_belongs_to_user(chat_id, user_id):
-        raise HTTPException(status_code=404, detail="Conversation not found")
 
-    result = handle_new_message(request.message, chat_id, user_id)
-    if result.parsed is None:
-        raise HTTPException(status_code=502, detail="Jarvis returned no parsed answer")
-
-    return ChatResponse(message=result.parsed.answer, chat_id=chat_id)
+@router.post("/conversations/{chat_id}/messages", response_model=ChatResponse)
+def post_message(
+    chat_id: str,
+    request: ChatRequest,
+    user_id: CurrentUserId,
+) -> ChatResponse:
+    return send_message_in_conversation(
+        chat_id=chat_id,
+        user_id=user_id,
+        message=request.message,
+    )
 
 
 @router.get("/conversations", response_model=list[ConversationSummary])
